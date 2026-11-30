@@ -163,12 +163,12 @@ class MainWindow(QMainWindow):
 		trimmed = self.text_ed.toPlainText().strip().lower()
 		if len(trimmed) < 1:
 			return
-		if (weather_database.get_record(trimmed)) is not None:
-			self.failed_label.setText("Lokation allerede tilføjet")
-			self.failed_label.show()
-			return
 		try:
 			weather = Weather(trimmed)
+			if (weather_database.get_record(weather.location.lower())) is not None:
+				self.failed_label.setText("Lokation allerede tilføjet")
+				self.failed_label.show()
+				return
 			weather_database.insert_data(Location(location=weather.location.lower()))
 			self.scroll_area_content.layout().insertWidget(0, LocationFrame(self, weather))
 			self.text_ed.setPlainText("")

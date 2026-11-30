@@ -54,7 +54,6 @@ def get_weather(location, key=KEY):
 			"rain": None,
 			"snow": {"1h": 0.12}
 		}
-
 	if weather["cod"] != 200:
 		raise LocationNotFoundException("Location not found")
 	return {
@@ -228,6 +227,6 @@ class Weather:
 if __name__ == "__main__":
 	try:
 		weather1 = Weather("irkutsk")
-
+		print(weather1)
 	except LocationNotFoundException:
 		print("Fejl")
