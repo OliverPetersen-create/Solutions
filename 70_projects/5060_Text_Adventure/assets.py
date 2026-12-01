@@ -1,14 +1,21 @@
 from PyQt6.QtGui import QPixmap
 import os
 
-assets = []
+assets = {}
 
 def loadAssets(path):
 	for (dirpath, dirnames, filenames) in os.walk(path):
 		if len(filenames) > 0:
-			# pix_files = []
+			asset = {}
 			for filename in filenames:
-				assets.append(QPixmap(os.path.join(dirpath, filename)))
+				asset[filename] = Asset(os.path.join(dirpath, filename))
+			assets[dirpath.split("\\")[-1]] = asset
+
+class Asset:
+
+	def __init__(self, asset):
+		self.asset = asset
+		self.pixmap = QPixmap(asset)
 
 #
 # class AssetType:
