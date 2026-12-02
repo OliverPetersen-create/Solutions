@@ -217,7 +217,7 @@ class Weather:
 					continue
 				upd.updateWeather(upd.location)
 				upd.updateLabels()
-			time.sleep(5)
+			time.sleep(60)
 
 	@staticmethod
 	def get_weather(location) -> Weather:
