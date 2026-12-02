@@ -24,4 +24,4 @@ if __name__ == "__main__":
 
 	# pixmap = QPixmap(QImage("assets/icons/player/player_walking.png"))
 	# num = 6
-	# img.setPixmap(pixmap.copy(QRect(num * 110 + num, 0, 110, 168))
+	# img.setPixmap(pixmap.copy(QRect(num * 110 + num, 0, 110, 168)))
