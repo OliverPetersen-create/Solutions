@@ -1,6 +1,11 @@
 from editor import EditorWindow
 from game import GameWindow
 from PyQt6.QtWidgets import QApplication
+# from PyQt6.QtWidgets import *
+# from PyQt6.QtGui import *
+# from PyQt6.QtCore import *
+# import threading
+# import time
 
 editor_mode = False
 
@@ -16,12 +21,22 @@ class Game(QApplication):
 		self.main_win.showFullScreen()
 
 
+# def run():
+# 	while True:
+# 		for i in range(8):
+# 			img.setPixmap(pixmap.copy(QRect(i * 110 + i, 0, 110, 168)))
+# 			time.sleep(0.1)
+
 if __name__ == "__main__":
 	game = Game()
 	game.exec()
 
-
-
+	# app = QApplication([])
+	# holder = QWidget()
+	# holder.setLayout(QStackedLayout())
+	# img = QLabel()
+	# holder.layout().addWidget(img)
 	# pixmap = QPixmap(QImage("assets/icons/player/player_walking.png"))
-	# num = 6
-	# img.setPixmap(pixmap.copy(QRect(num * 110 + num, 0, 110, 168)))
+	# holder.show()
+	# threading.Thread(target=run, daemon=True).start()
+	# app.exec()

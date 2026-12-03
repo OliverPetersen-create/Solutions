@@ -113,9 +113,6 @@ class EditorWindow(MainWindow):
 		self.map_widget.resize(QSize(64, 64))
 		self.map_widget.setProperty("class", "test")
 		self.map_widget.lower()
-		map_widget_lo = QGridLayout()
-		delLOSpace(map_widget_lo)
-		self.map_widget.setLayout(map_widget_lo)
 
 		self.tile_widget = QWidget()
 		self.map_widget.setLayer("tile", self.tile_widget)
@@ -130,13 +127,13 @@ class EditorWindow(MainWindow):
 		self.updateAssets()
 
 	def updateAssets(self):
+		self.current_asset = None
 		loadAssets("assets")
 		row = 0
 		column = 0
 		for child in reversed(range(self.tb.layout().count())):
 			self.tb.layout().itemAt(child).widget().deleteLater()
 
-		# for iterable_ in assets.values():
 		for asset in assets["tiles"].values():
 			label = TbAsset(self, asset)
 			self.tb.layout().addWidget(label, row, column)
@@ -265,15 +262,10 @@ class EditorWindow(MainWindow):
 			self.AttemptDelete(e.pos().x(), e.pos().y())
 
 	def keyPressEvent(self, e: QKeyEvent):
+		super().keyPressEvent(e)
 		k = e.key()
 		m = e.modifiers()
-		if k == Qt.Key.Key_F11:
-			self.fullscreen = not self.fullscreen
-			self.toggleFullscreen(self.fullscreen)
-		elif k == Qt.Key.Key_Escape:
-			self.fullscreen = False
-			self.toggleFullscreen(False)
-		elif m == Qt.KeyboardModifier.ControlModifier and (k == Qt.Key.Key_S or k == Qt.Key.Key_F or k == Qt.Key.Key_U):
+		if m == Qt.KeyboardModifier.ControlModifier and (k == Qt.Key.Key_S or k == Qt.Key.Key_F or k == Qt.Key.Key_U):
 			if k == Qt.Key.Key_U:
 				self.updateAssets()
 				return

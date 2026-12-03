@@ -3,6 +3,8 @@ from PyQt6.QtGui import *
 from PyQt6.QtCore import *
 import json
 from assets import Asset, assets
+from schedulers import startThreads
+
 
 def delLOSpace(layout):
 	layout.setContentsMargins(0, 0, 0, 0)
@@ -12,6 +14,8 @@ class MainWindow(QMainWindow):
 
 	def __init__(self):
 		super(MainWindow, self).__init__()
+		self.threadpool = QThreadPool()
+		startThreads(self)
 		self.resize(1200, 700)
 		self.setMinimumSize(600, 350)
 		self.fullscreen = True
@@ -40,17 +44,66 @@ class MainWindow(QMainWindow):
 				return
 			self.showNormal()
 
-class Tile(QLabel):
+
+class Base(QLabel):
 
 	def __init__(self, asset: Asset, parent):
-		super(Tile, self).__init__(parent=parent)
+		super(Base, self).__init__(parent=parent)
 		self.asset = asset
-		self.setPixmap(asset.pixmap)
-		
 
 	def setAsset(self, asset: Asset):
 		self.asset = asset
+
+class Tile(Base):
+
+	def __init__(self, asset: Asset, parent):
+		super(Tile, self).__init__(asset, parent)
+		self.setAsset(asset)
+
+	def setAsset(self, asset: Asset):
+		super().setAsset(asset)
 		self.setPixmap(asset.pixmap)
+
+class Animation(Base):
+	current_animations = []
+	signal = pyqtSignal()
+
+	def __init__(self, asset: Asset, parent, frames, size_x, size_y, max_ticks, start_immediately=True):
+		super(Animation, self).__init__(asset, parent)
+		self.signal.connect(self.progress_animation)
+		self.frames = frames
+		self.size_x = size_x
+		self.size_y = size_y
+		self.pause = not start_immediately
+		self.MAX_TICKS = max_ticks
+		self.current_tick = self.MAX_TICKS
+		self.current_frame = 0
+		self.current_axis = 0
+
+		Animation.current_animations.append(self)
+
+	def start(self):
+		self.current_tick = self.MAX_TICKS
+		self.current_frame = 0
+		self.pause = False
+
+	def __del__(self):
+		Animation.current_animations.remove(self)
+
+	def tick(self):
+		self.current_tick -= 1
+		if self.current_tick < 0:
+			self.current_tick = self.MAX_TICKS
+			self.signal.emit()
+
+	def progress_animation(self):
+		# pass
+		print("Test")
+		self.setPixmap(QPixmap("assets/icons/player/player_walking.png"))
+		# self.setPixmap(self.asset.pixmap.copy(QRect(self.current_frame * self.size_x + self.current_frame, self.current_axis * self.size_y + self.current_axis, self.size_x, self.size_y)))
+		# self.current_frame += 1
+		# if self.current_frame >= self.frames:
+		# 	self.current_frame = 0
 
 class Map(QFrame):
 
@@ -58,9 +111,12 @@ class Map(QFrame):
 		super(Map, self).__init__(parent=parent)
 		self.cell = {}
 		self.layers = {}
+		self.lo = QGridLayout()
+		delLOSpace(self.lo)
+		self.setLayout(self.lo)
 
 	def setLayer(self, name, widget):
-		self.layout().addWidget(widget, 0, 0)
+		self.lo.addWidget(widget, 0, 0)
 		self.cell[name] = {}
 		self.layers[name] = widget
 
@@ -170,7 +226,7 @@ class Map(QFrame):
 					self.shiftCells(1, smallest_y * -1, smallest_y * -1 * 64)
 				self.adjustSize()
 
-	def setCell(self, layer, x, y, widget: Tile):
+	def setCell(self, layer, x, y, widget: Base):
 		if self.cell[layer].get((x, y), None) is not None:
 			self.cell[layer][(x, y)].deleteLater()
 		widget.move(x * 64, y * 64)
