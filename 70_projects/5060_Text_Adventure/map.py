@@ -12,10 +12,13 @@ def delLOSpace(layout):
 
 class MainWindow(QMainWindow):
 
+	inst: MainWindow = None
+
 	def __init__(self):
 		super(MainWindow, self).__init__()
+		MainWindow.inst = self
 		self.threadpool = QThreadPool()
-		startThreads(self)
+		startThreads()
 		self.resize(1200, 700)
 		self.setMinimumSize(600, 350)
 		self.fullscreen = True
@@ -79,6 +82,7 @@ class Animation(Base):
 		self.current_tick = self.MAX_TICKS
 		self.current_frame = 0
 		self.current_axis = 0
+		self.setMinimumSize(size_x, size_y)
 
 		Animation.current_animations.append(self)
 
@@ -92,18 +96,15 @@ class Animation(Base):
 
 	def tick(self):
 		self.current_tick -= 1
-		if self.current_tick < 0:
+		if self.current_tick < 1:
 			self.current_tick = self.MAX_TICKS
 			self.signal.emit()
 
 	def progress_animation(self):
-		# pass
-		print("Test")
-		self.setPixmap(QPixmap("assets/icons/player/player_walking.png"))
-		# self.setPixmap(self.asset.pixmap.copy(QRect(self.current_frame * self.size_x + self.current_frame, self.current_axis * self.size_y + self.current_axis, self.size_x, self.size_y)))
-		# self.current_frame += 1
-		# if self.current_frame >= self.frames:
-		# 	self.current_frame = 0
+		self.setPixmap(self.asset.pixmap.copy(QRect(self.current_frame * self.size_x + self.current_frame, self.current_axis * self.size_y + self.current_axis, self.size_x, self.size_y)))
+		self.current_frame += 1
+		if self.current_frame >= self.frames:
+			self.current_frame = 0
 
 class Map(QFrame):
 

@@ -135,7 +135,7 @@ class EditorWindow(MainWindow):
 			self.tb.layout().itemAt(child).widget().deleteLater()
 
 		for asset in assets["tiles"].values():
-			label = TbAsset(self, asset)
+			label = TbAsset(asset)
 			self.tb.layout().addWidget(label, row, column)
 			column += 1
 			if column > 1:
@@ -317,12 +317,11 @@ class TextEdit(QPlainTextEdit):
 
 class TbAsset(QLabel):
 
-	def __init__(self, inst: EditorWindow, asset: Asset):
+	def __init__(self, asset: Asset):
 		super(TbAsset, self).__init__()
 		self.asset = asset
-		self.inst = inst
 		self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
 		self.setPixmap(asset.pixmap)
 
 	def mousePressEvent(self, e: QMouseEvent):
-		self.inst.current_asset = self.asset
+		MainWindow.inst.current_asset = self.asset

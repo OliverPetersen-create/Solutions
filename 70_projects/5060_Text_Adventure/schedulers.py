@@ -5,9 +5,9 @@ from PyQt6.QtCore import pyqtSlot, QRunnable
 import map
 
 
-def startThreads(main):
+def startThreads():
 	animations = AnimationWorker()
-	main.threadpool.start(animations)
+	map.MainWindow.inst.threadpool.start(animations)
 
 class AnimationWorker(QRunnable):
 

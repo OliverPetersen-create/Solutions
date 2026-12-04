@@ -30,7 +30,6 @@ class GameWindow(MainWindow):
 		self.barrier_widget = QWidget()
 		self.map_widget.setLayer("barrier", self.barrier_widget)
 
-		# self.test = Tile(assets["player"]["player_walking.png"], self.tile_widget)
 		self.test = Animation(assets["player"]["player_walking.png"], self.tile_widget, 8, 110, 168, 2)
 		self.map_widget.setCell("tile", 0, 0, self.test)
 		self.test.show()
