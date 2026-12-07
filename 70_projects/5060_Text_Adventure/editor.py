@@ -1,7 +1,7 @@
 from PyQt6.QtCore import *
 from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
-from map import Map, Tile, MainWindow, delLOSpace
+from map import Map, Tile, MainWindow, delLOSpace, animation_options, Animation
 from pathlib import Path
 from assets import assets, loadAssets, Asset
 import json
@@ -114,15 +114,22 @@ class EditorWindow(MainWindow):
 		self.map_widget.setProperty("class", "test")
 		self.map_widget.lower()
 
-		self.tile_widget = QWidget()
-		self.map_widget.setLayer("tile", self.tile_widget)
-		self.layer_combo.addItem("tile")
-
-		self.barrier_widget = QWidget()
-		self.map_widget.setLayer("barrier", self.barrier_widget)
+		self.map_widget.setLayer("background", 64, 64)
+		self.map_widget.setLayer("detail", 8, 8)
+		self.map_widget.setLayer("foreground", 64, 64)
+		self.map_widget.setLayer("barrier", 64, 64)
+		self.map_widget.setLayer("precise_barrier", 8, 8)
+		self.map_widget.setLayer("utility", 64, 64)
+		self.map_widget.setLayer("interactable", 64, 64)
+		self.layer_combo.addItem("background")
+		self.layer_combo.addItem("detail")
+		self.layer_combo.addItem("foreground")
 		self.layer_combo.addItem("barrier")
+		self.layer_combo.addItem("precise_barrier")
+		self.layer_combo.addItem("utility")
+		self.layer_combo.addItem("interactable")
 
-		self.current_layer = "tile"
+		self.current_layer = self.map_widget.layers["background"]
 
 		self.updateAssets()
 
@@ -133,25 +140,25 @@ class EditorWindow(MainWindow):
 		column = 0
 		for child in reversed(range(self.tb.layout().count())):
 			self.tb.layout().itemAt(child).widget().deleteLater()
-
-		for asset in assets["tiles"].values():
-			label = TbAsset(asset)
-			self.tb.layout().addWidget(label, row, column)
-			column += 1
-			if column > 1:
-				row += 1
-				column = 0
+		for dirs in assets["editor"].values():
+			for asset in dirs.values():
+				label = TbAsset(asset)
+				self.tb.layout().addWidget(label, row, column)
+				column += 1
+				if column > 1:
+					row += 1
+					column = 0
 		self.map_widget.updateCells()
 
 	def layerHide(self):
-		if self.map_widget.layers[self.current_layer].isHidden():
-			self.map_widget.layers[self.current_layer].show()
+		if self.current_layer.isHidden():
+			self.current_layer.show()
 		else:
-			self.map_widget.layers[self.current_layer].hide()
+			self.current_layer.hide()
 
 	def changeLayer(self):
-		self.current_layer = self.layer_combo.currentText()
-		self.layer_cb.setChecked(self.map_widget.layers[self.current_layer].isHidden())
+		self.current_layer = self.map_widget.layers[self.layer_combo.currentText()]
+		self.layer_cb.setChecked(self.current_layer.isHidden())
 
 	def cancel_save_map(self):
 		self.save_widget.hide()
@@ -197,16 +204,18 @@ class EditorWindow(MainWindow):
 			self.delete_hold -= 1
 			return
 		self.delete_hold = self.DELETE_HOLD_TIMER
-		cell_x = math.floor((x - self.map_widget.pos().x()) / 64)
-		cell_y = math.floor((y - self.map_widget.pos().y()) / 64)
+		cell_x = math.floor((x - self.map_widget.pos().x()) / self.current_layer.X_COORDINATE_MULTIPLIER)
+		cell_y = math.floor((y - self.map_widget.pos().y()) / self.current_layer.Y_COORDINATE_MULTIPLIER)
 		self.map_widget.removeCell(self.current_layer, cell_x, cell_y)
 
 	def attemptDraw(self, x, y):
 		if self.layer_cb.isChecked():
 			return
 		cell_x = math.floor((x - self.map_widget.pos().x()) / 64)
+		real_cell_x = math.floor((x - self.map_widget.pos().x()) / self.current_layer.X_COORDINATE_MULTIPLIER)
 		cell_y = math.floor((y - self.map_widget.pos().y()) / 64)
-		tile = Tile(self.current_asset, parent=self.map_widget.layers[self.current_layer])
+		real_cell_y = math.floor((y - self.map_widget.pos().y()) / self.current_layer.Y_COORDINATE_MULTIPLIER)
+		tile = Tile(self.current_asset, parent=self.current_layer)
 
 		if cell_x < 0:
 			calc_cell_x = cell_x * -1 * 64
@@ -217,6 +226,7 @@ class EditorWindow(MainWindow):
 			pos.setX(pos.x() - calc_cell_x)
 			self.map_widget.move(pos)
 			self.map_widget.shiftCells(0, cell_x * -1, calc_cell_x)
+			real_cell_x -= cell_x * self.current_layer.X_COORDINATE_MULTIPLIER
 			cell_x = 0
 
 		if cell_y < 0:
@@ -228,9 +238,10 @@ class EditorWindow(MainWindow):
 			pos.setY(pos.y() - calc_cell_y)
 			self.map_widget.move(pos)
 			self.map_widget.shiftCells(1, cell_y * -1, calc_cell_y)
+			real_cell_y -= cell_y * self.current_layer.Y_COORDINATE_MULTIPLIER
 			cell_y = 0
 
-		self.map_widget.setCell(self.current_layer, cell_x, cell_y, tile)
+		self.current_layer.setCell(real_cell_x, real_cell_y, tile)
 		tile.show()
 		calc_cell_x = cell_x * 64 + 64
 		calc_cell_y = cell_y * 64 + 64
@@ -315,13 +326,20 @@ class TextEdit(QPlainTextEdit):
 			return
 		super().keyPressEvent(e)
 
-class TbAsset(QLabel):
+class TbAsset(QWidget):
 
 	def __init__(self, asset: Asset):
 		super(TbAsset, self).__init__()
 		self.asset = asset
 		self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
-		self.setPixmap(asset.pixmap)
+		lo = QStackedLayout()
+		self.setLayout(lo)
+		if asset.directory == "animations":
+			self.label = Animation(asset, animation_options[asset.filename]["frames"], animation_options[asset.filename]["x"], animation_options[asset.filename]["y"], animation_options[asset.filename]["max_ticks"])
+		else:
+			self.label = QLabel()
+			self.label.setPixmap(asset.pixmap.copy().scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+		lo.addWidget(self.label)
 
 	def mousePressEvent(self, e: QMouseEvent):
 		MainWindow.inst.current_asset = self.asset

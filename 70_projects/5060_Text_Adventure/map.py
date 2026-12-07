@@ -1,3 +1,5 @@
+import math
+
 from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
 from PyQt6.QtCore import *
@@ -48,17 +50,9 @@ class MainWindow(QMainWindow):
 			self.showNormal()
 
 
-class Layer(QWidget):
-
-	def __init__(self, x, y, parent):
-		super(Layer, self).__init__(parent)
-		self.x = x
-		self.y = y
-		self.cell = {}
-
 class Base(QLabel):
 
-	def __init__(self, asset: Asset, parent):
+	def __init__(self, asset: Asset, parent=None):
 		super(Base, self).__init__(parent=parent)
 		self.asset = asset
 
@@ -78,12 +72,15 @@ class Tile(Base):
 class Logic:
 	current_ticks = []
 
+
+animation_options = {"test_tile.png": {"frames": 3, "x": 64, "y": 64, "max_ticks": 10}}
+
 class Animation(Base):
 	current_animations = []
 	signal = pyqtSignal()
 
-	def __init__(self, asset: Asset, parent, frames, size_x, size_y, max_ticks, axis=0, start_immediately=True, reversed_=False):
-		super(Animation, self).__init__(asset, parent)
+	def __init__(self, asset: Asset, frames, size_x, size_y, max_ticks, axis=0, start_immediately=True, reversed_=False, parent=None):
+		super(Animation, self).__init__(asset, parent=parent)
 		self.signal.connect(self.progress_animation)
 		self.frames = frames
 		self.size_x = size_x
@@ -155,20 +152,74 @@ class NotEnoughFramesException(Exception):
 	def __init__(self, msg):
 		super(NotEnoughFramesException, self).__init__(msg)
 
+
+class Layer(QWidget):
+
+	def __init__(self, x, y):
+		super(Layer, self).__init__()
+		self.X_COORDINATE_MULTIPLIER = x
+		self.Y_COORDINATE_MULTIPLIER = y
+		self.cell = {}
+
+	def _placeTileWhenLoading(self, cell, value) -> Tile:
+		tile = Tile(assets["editor"]["tiles"].get(value, Asset(assets["icons"]["unknown_texture.png"].asset, "editor", "tiles", value, path=value)), self)
+		self.setCell(cell[0], cell[1], tile)
+		tile.show()
+		return tile
+
+	def updateCells(self):
+		for base in self.cell.values():
+			asset = assets[base.asset.directory].get(base.asset.filename, None)
+			if asset is None:
+				base.setAsset(Asset(assets["icons"]["unknown_texture.png"].asset, base.asset.type, base.asset.directory, base.asset.filename, path=base.asset.asset))
+			else:
+				base.setAsset(asset)
+
+	def shiftCells(self, type_, cell, amount):
+		new_cells = {}
+		for cells, values in self.cell.items():
+			new_x = cells[0]
+			new_y = cells[1]
+			pos = values.pos()
+			if type_ == 0:
+				new_x += cell * (64 / self.X_COORDINATE_MULTIPLIER)
+				pos.setX(pos.x() + amount)
+			else:
+				new_y += cell * (64 / self.Y_COORDINATE_MULTIPLIER)
+				pos.setY(pos.y() + amount)
+			values.move(pos)
+			new_cells[(new_x, new_y)] = values
+		self.cell = new_cells
+
+	def removeCell(self, x, y) -> bool:
+		if self.cell.get((x, y), None) is not None:
+			self.cell[(x, y)].deleteLater()
+			del self.cell[(x, y)]
+			return True
+		return False
+
+	def setCell(self, x, y, widget: Base):
+		if self.cell.get((x, y), None) is not None:
+			self.cell[(x, y)].deleteLater()
+		widget.move(x * self.X_COORDINATE_MULTIPLIER, y * self.Y_COORDINATE_MULTIPLIER)
+		self.cell[(x, y)] = widget
+
 class Map(QFrame):
 
 	def __init__(self, parent: QWidget):
 		super(Map, self).__init__(parent=parent)
-		self.cell = {}
 		self.layers = {}
 		self.lo = QGridLayout()
 		delLOSpace(self.lo)
 		self.setLayout(self.lo)
 
-	def setLayer(self, name, widget):
-		self.lo.addWidget(widget, 0, 0)
-		self.cell[name] = {}
-		self.layers[name] = widget
+	def setLayer(self, name, x, y):
+		layer = Layer(x, y)
+		self.lo.addWidget(layer, 0, 0)
+		self.layers[name] = layer
+
+	###############################
+	#  Still need to fix:
 
 	def loadMapFromFile(self, path):
 		for layer, cell_dict in self.cell.items():
@@ -186,19 +237,10 @@ class Map(QFrame):
 		self.adjustSize()
 
 	def _placeTileWhenLoading(self, layer, cell, value) -> Tile:
-		tile = Tile(assets["tiles"].get(value, Asset(assets["icons"]["unknown_texture.png"].asset, "tiles", value, path=value)), self.layers[layer])
+		tile = Tile(assets["editor"].get(value, Asset(assets["icons"]["unknown_texture.png"].asset, "editor", value, path=value)), self.layers[layer])
 		self.setCell(layer, cell[0], cell[1], tile)
 		tile.show()
 		return tile
-
-	def updateCells(self):
-		for layer, cell_dict in self.cell.items():
-			for tile in cell_dict.values():
-				asset = assets[tile.asset.directory].get(tile.asset.filename, None)
-				if asset is None:
-					tile.setAsset(Asset(assets["icons"]["unknown_texture.png"].asset, tile.asset.directory, tile.asset.filename, path=tile.asset.asset))
-				else:
-					tile.setAsset(asset)
 
 	def convertCellsToReferences(self):
 		return_cells = {}
@@ -209,33 +251,24 @@ class Map(QFrame):
 			return_cells[layer] = new_cells
 		return return_cells
 
+	##############################
+
+	def updateCells(self):
+		for layer in self.layers.values():
+			layer.updateCells()
+
 	def shiftCells(self, type_, cell, amount):
-		new_cells = {}
-		for layer, cell_dict in self.cell.items():
-			loop_cells = {}
-			for cells, values in cell_dict.items():
-				new_x = cells[0]
-				new_y = cells[1]
-				pos = values.pos()
-				if type_ == 0:
-					new_x += cell
-					pos.setX(pos.x() + amount)
-				else:
-					new_y += cell
-					pos.setY(pos.y() + amount)
-				values.move(pos)
-				loop_cells[(new_x, new_y)] = values
-			new_cells[layer] = loop_cells
-		self.cell = new_cells
+		for layer in self.layers.values():
+			layer.shiftCells(type_, cell, amount)
 
 	def adjustSize(self):
 		final_width = 64
 		final_height = 64
 
-		for layer, cell_dict in self.cell.items():
-			for cell in cell_dict.keys():
-				calc_cell_x = cell[0] * 64 + 64
-				calc_cell_y = cell[1] * 64 + 64
+		for layer in self.layers.values():
+			for cell in layer.cell.keys():
+				calc_cell_x = math.floor(cell[0] / (64 / layer.X_COORDINATE_MULTIPLIER)) * 64 + 64
+				calc_cell_y = math.floor(cell[1] / (64 / layer.Y_COORDINATE_MULTIPLIER)) * 64 + 64
 				if calc_cell_x > final_width:
 					final_width = calc_cell_x
 				if calc_cell_y > final_height:
@@ -243,10 +276,7 @@ class Map(QFrame):
 		self.resize(final_width, final_height)
 
 	def removeCell(self, layer, x, y, resize=True):
-		if self.cell[layer].get((x, y), None) is not None:
-			self.cell[layer][(x, y)].deleteLater()
-			del self.cell[layer][(x, y)]
-
+		if layer.removeCell(x, y):
 			if resize:
 
 				self.resize(64, 64)
@@ -255,29 +285,26 @@ class Map(QFrame):
 				smallest_x = None
 				smallest_y = None
 
-				for layer, cell_dict in self.cell.items():
-					for cell in cell_dict.keys():
+				for layer in self.layers.values():
+					for cell in layer.cell.keys():
+						calc_new_x = math.floor(cell[0] / (64 / layer.X_COORDINATE_MULTIPLIER))
+						calc_new_y = math.floor(cell[1] / (64 / layer.Y_COORDINATE_MULTIPLIER))
 						if smallest_x is None:
-							smallest_x = cell[0]
-						elif smallest_x > cell[0]:
-							smallest_x = cell[0]
+							smallest_x = calc_new_x
+						elif smallest_x > calc_new_x:
+							smallest_x = calc_new_x
 						if smallest_y is None:
-							smallest_y = cell[1]
-						elif smallest_y > cell[1]:
-							smallest_y = cell[1]
-						calc_cell_x = cell[0] * 64 + 64
-						calc_cell_y = cell[1] * 64 + 64
+							smallest_y = calc_new_y
+						elif smallest_y > calc_new_y:
+							smallest_y = calc_new_y
+						calc_cell_x = calc_new_x * 64 + 64
+						calc_cell_y = calc_new_y * 64 + 64
 						if calc_cell_x > final_width:
 							final_width = calc_cell_x
 						if calc_cell_y > final_height:
 							final_height = calc_cell_y
 				if smallest_x is not None and smallest_y is not None:
-					self.shiftCells(0, smallest_x * -1, smallest_x * -1 * 64)
-					self.shiftCells(1, smallest_y * -1, smallest_y * -1 * 64)
+					for layer in self.layers.values():
+						layer.shiftCells(0, smallest_x * -1, smallest_x * -1 * 64)
+						layer.shiftCells(1, smallest_y * -1, smallest_y * -1 * 64)
 				self.adjustSize()
-
-	def setCell(self, layer, x, y, widget: Base):
-		if self.cell[layer].get((x, y), None) is not None:
-			self.cell[layer][(x, y)].deleteLater()
-		widget.move(x * 64, y * 64)
-		self.cell[layer][(x, y)] = widget
