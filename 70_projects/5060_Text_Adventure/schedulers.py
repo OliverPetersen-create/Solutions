@@ -7,7 +7,9 @@ import map
 
 def startThreads():
 	animations = AnimationWorker()
+	logic = LogicWorker()
 	map.MainWindow.inst.threadpool.start(animations)
+	map.MainWindow.inst.threadpool.start(logic)
 
 class AnimationWorker(QRunnable):
 
@@ -20,3 +22,15 @@ class AnimationWorker(QRunnable):
 				animation.tick()
 
 			time.sleep(0.05)
+
+class LogicWorker(QRunnable):
+
+	@pyqtSlot()
+	def run(self):
+		while True:
+			for logic in map.Logic.current_ticks:
+				if logic.pause:
+					continue
+				logic.tick()
+
+			time.sleep(0.01)

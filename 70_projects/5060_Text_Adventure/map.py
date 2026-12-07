@@ -48,6 +48,14 @@ class MainWindow(QMainWindow):
 			self.showNormal()
 
 
+class Layer(QWidget):
+
+	def __init__(self, x, y, parent):
+		super(Layer, self).__init__(parent)
+		self.x = x
+		self.y = y
+		self.cell = {}
+
 class Base(QLabel):
 
 	def __init__(self, asset: Asset, parent):
@@ -67,11 +75,14 @@ class Tile(Base):
 		super().setAsset(asset)
 		self.setPixmap(asset.pixmap)
 
+class Logic:
+	current_ticks = []
+
 class Animation(Base):
 	current_animations = []
 	signal = pyqtSignal()
 
-	def __init__(self, asset: Asset, parent, frames, size_x, size_y, max_ticks, start_immediately=True):
+	def __init__(self, asset: Asset, parent, frames, size_x, size_y, max_ticks, axis=0, start_immediately=True, reversed_=False):
 		super(Animation, self).__init__(asset, parent)
 		self.signal.connect(self.progress_animation)
 		self.frames = frames
@@ -79,17 +90,35 @@ class Animation(Base):
 		self.size_y = size_y
 		self.pause = not start_immediately
 		self.MAX_TICKS = max_ticks
-		self.current_tick = self.MAX_TICKS
-		self.current_frame = 0
-		self.current_axis = 0
+		self.reversed = reversed_
+		self.current_tick = 0
+		self.current_frame = 0 if not reversed_ else frames - 1
+		self.current_axis = axis
+		self.frame_stop = None
 		self.setMinimumSize(size_x, size_y)
 
 		Animation.current_animations.append(self)
 
-	def start(self):
-		self.current_tick = self.MAX_TICKS
-		self.current_frame = 0
+	def start(self, axis=0, reversed_=False):
+		self.current_tick = 0
+		self.current_frame = 0 if not self.reversed else self.frames - 1
+		self.current_axis = axis
+		self.reversed = reversed_
 		self.pause = False
+
+	def animateThrough(self, start, stop, axis=0, reversed_=False):
+		self.start(reversed_=reversed_)
+		self.current_axis = axis
+		self.current_frame = start
+		self.frame_stop = stop
+
+	def setNewSize(self, size_x, size_y):
+		self.size_x = size_x
+		self.size_y = size_y
+		self.setMinimumSize(size_x, size_y)
+
+	def setDisplayedFrame(self, frame, axis=0):
+		self.setPixmap(self.asset.pixmap.copy(QRect(frame * self.size_x + frame, axis * self.size_y + axis, self.size_x, self.size_y)))
 
 	def __del__(self):
 		Animation.current_animations.remove(self)
@@ -102,9 +131,29 @@ class Animation(Base):
 
 	def progress_animation(self):
 		self.setPixmap(self.asset.pixmap.copy(QRect(self.current_frame * self.size_x + self.current_frame, self.current_axis * self.size_y + self.current_axis, self.size_x, self.size_y)))
-		self.current_frame += 1
-		if self.current_frame >= self.frames:
-			self.current_frame = 0
+		if not self.reversed:
+			self.current_frame += 1
+			if self.frame_stop is not None:
+				if self.current_frame > self.frame_stop:
+					self.pause = True
+					self.frame_stop = None
+					return
+			if self.current_frame >= self.frames:
+				self.current_frame = 0
+		else:
+			self.current_frame -= 1
+			if self.frame_stop is not None:
+				if self.current_frame < self.frame_stop:
+					self.pause = True
+					self.frame_stop = None
+					return
+			if self.current_frame <= -1:
+				self.current_frame = self.frames - 1
+
+class NotEnoughFramesException(Exception):
+
+	def __init__(self, msg):
+		super(NotEnoughFramesException, self).__init__(msg)
 
 class Map(QFrame):
 
