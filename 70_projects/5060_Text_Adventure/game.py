@@ -1,7 +1,7 @@
 from PyQt6.QtCore import *
 from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
-from map import Map, Tile, MainWindow, Animation, Logic
+from map import Map, Tile, MainWindow, Animation, Logic, Layer
 from pathlib import Path
 from assets import assets, loadAssets, Asset
 
@@ -24,13 +24,10 @@ class GameWindow(MainWindow):
 		self.map_widget.setProperty("class", "test")
 		self.map_widget.lower()
 
-		self.tile_widget = QFrame()
-		self.map_widget.setLayer("tile", self.tile_widget)
+		self.map_widget.setLayer("tile", Layer(64, 64))
+		self.map_widget.setLayer("barrier", Layer(64, 64))
 
-		self.barrier_widget = QWidget()
-		self.map_widget.setLayer("barrier", self.barrier_widget)
-
-		self.player = Player(self.tile_widget)
+		self.player = Player(self.map_widget.layers["tile"])
 
 	def keyPressEvent(self, e: QKeyEvent):
 		super().keyPressEvent(e)
@@ -52,11 +49,10 @@ class Player:
 
 		self.walk_tick = 0
 		self.pause = False
-		self.stance = Animation(assets["player"]["player.png"], parent, 8, 64, 64, 2, start_immediately=False)
-		self.stance.setDisplayedFrame(0)
+		self.stance = Animation(assets["icons"]["player"]["player.png"], parent, 8, 64, 64, 2, start_immediately=False, show_first_frame=True)
 		self.stance.show()
 		self.current_stance = 0
-		MainWindow.inst.map_widget.setCell("tile", 6, 2, self.stance)
+		MainWindow.inst.map_widget.layers["tile"].setCell(6, 2, self.stance)
 		self.keys_pressed = {}
 
 	def addKey(self, key):
@@ -73,7 +69,7 @@ class Player:
 		if len(self.keys_pressed) < 1:
 			if self.current_stance != 0:
 				self.current_stance = 0
-				self.stance.setAsset(assets["player"]["player.png"])
+				self.stance.setAsset(assets["icons"]["player"]["player.png"])
 				self.stance.setNewSize(64, 64)
 				self.stance.setDisplayedFrame(0)
 				self.stance.pause = True
@@ -95,7 +91,7 @@ class Player:
 		if move_x > 0:
 			if self.current_stance != 1:
 				if self.current_stance != 2:
-					self.stance.setAsset(assets["player"]["player_walking.png"])
+					self.stance.setAsset(assets["icons"]["player"]["player_walking.png"])
 					self.stance.setNewSize(110, 168)
 					self.stance.setDisplayedFrame(0)
 				self.current_stance = 1
@@ -103,7 +99,7 @@ class Player:
 		elif move_x < 0:
 			if self.current_stance != 2:
 				if self.current_stance != 1:
-					self.stance.setAsset(assets["player"]["player_walking.png"])
+					self.stance.setAsset(assets["icons"]["player"]["player_walking.png"])
 					self.stance.setNewSize(110, 168)
 					self.stance.setDisplayedFrame(0, axis=1)
 				self.current_stance = 2
@@ -111,7 +107,7 @@ class Player:
 		elif move_x == 0:
 			if self.current_stance != 0:
 				self.current_stance = 0
-				self.stance.setAsset(assets["player"]["player.png"])
+				self.stance.setAsset(assets["icons"]["player"]["player.png"])
 				self.stance.setNewSize(64, 64)
 				self.stance.setDisplayedFrame(0)
 				self.stance.pause = True

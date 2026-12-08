@@ -1,7 +1,7 @@
 from PyQt6.QtCore import *
 from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
-from map import Map, Tile, MainWindow, delLOSpace, animation_options, Animation
+from map import Map, Tile, MainWindow, delLOSpace, getBase, Animation, Layer, BarrierLayer, compressStringToBytes
 from pathlib import Path
 from assets import assets, loadAssets, Asset
 import json
@@ -46,7 +46,7 @@ class EditorWindow(MainWindow):
 		tb_scroll = QScrollArea()
 		tb_scroll.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 		tb_scroll.setWidgetResizable(True)
-		tb_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+		# tb_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
 		self.layer_widget = QFrame()
 		self.layer_widget.setProperty("class", "editor_background")
@@ -114,20 +114,20 @@ class EditorWindow(MainWindow):
 		self.map_widget.setProperty("class", "test")
 		self.map_widget.lower()
 
-		self.map_widget.setLayer("background", 64, 64)
-		self.map_widget.setLayer("detail", 8, 8)
-		self.map_widget.setLayer("foreground", 64, 64)
-		self.map_widget.setLayer("barrier", 64, 64)
-		self.map_widget.setLayer("precise_barrier", 8, 8)
-		self.map_widget.setLayer("utility", 64, 64)
-		self.map_widget.setLayer("interactable", 64, 64)
+		self.map_widget.setLayer("background", Layer(64, 64))
+		self.map_widget.setLayer("detail", Layer(8, 8))
+		self.map_widget.setLayer("foreground", Layer(64, 64))
+		self.map_widget.setLayer("utility", Layer(64, 64))
+		self.map_widget.setLayer("interactable", Layer(64, 64))
+		self.map_widget.setLayer("barrier", BarrierLayer(64, 64))
+		self.map_widget.setLayer("precise_barrier", BarrierLayer(8, 8))
 		self.layer_combo.addItem("background")
 		self.layer_combo.addItem("detail")
 		self.layer_combo.addItem("foreground")
-		self.layer_combo.addItem("barrier")
-		self.layer_combo.addItem("precise_barrier")
 		self.layer_combo.addItem("utility")
 		self.layer_combo.addItem("interactable")
+		self.layer_combo.addItem("barrier")
+		self.layer_combo.addItem("precise_barrier")
 
 		self.current_layer = self.map_widget.layers["background"]
 
@@ -136,10 +136,12 @@ class EditorWindow(MainWindow):
 	def updateAssets(self):
 		self.current_asset = None
 		loadAssets("assets")
-		row = 0
+		row = 1
 		column = 0
 		for child in reversed(range(self.tb.layout().count())):
 			self.tb.layout().itemAt(child).widget().deleteLater()
+		self.tb.layout().addWidget(TbAsset(assets["icons"]["barrier"]["barrier1.png"]), 0, 0)
+		self.tb.layout().addWidget(TbAsset(assets["icons"]["barrier"]["barrier2.png"]), 0, 1)
 		for dirs in assets["editor"].values():
 			for asset in dirs.values():
 				label = TbAsset(asset)
@@ -167,7 +169,7 @@ class EditorWindow(MainWindow):
 	def load_map(self):
 		name = self.save_textfield.toPlainText()
 		self.cancel_save_map()
-		path = Path(f"maps/{name}.json")
+		path = Path(f"maps/{name}.txt")
 		if path.is_file():
 			self.map_widget.loadMapFromFile(path)
 
@@ -175,13 +177,14 @@ class EditorWindow(MainWindow):
 		name = self.save_textfield.toPlainText()
 		self.cancel_save_map()
 		i = 0
-		path = Path(f"maps/{name}.json")
+		path = Path(f"maps/{name}.txt")
 		while path.is_file():
 			i += 1
-			path = Path(f"maps/{name + str(i)}.json")
+			path = Path(f"maps/{name + str(i)}.txt")
 		path.parent.mkdir(exist_ok=True, parents=True)
+		save_str = compressStringToBytes(json.dumps(self.map_widget.convertCellsToReferences()))
 		with open(path, "w") as file:
-			file.write(json.dumps(self.map_widget.convertCellsToReferences()))
+			file.write(str(save_str))
 
 	def mousePressEvent(self, e: QMouseEvent):
 		k = e.button()
@@ -215,7 +218,8 @@ class EditorWindow(MainWindow):
 		real_cell_x = math.floor((x - self.map_widget.pos().x()) / self.current_layer.X_COORDINATE_MULTIPLIER)
 		cell_y = math.floor((y - self.map_widget.pos().y()) / 64)
 		real_cell_y = math.floor((y - self.map_widget.pos().y()) / self.current_layer.Y_COORDINATE_MULTIPLIER)
-		tile = Tile(self.current_asset, parent=self.current_layer)
+
+		base = getBase(self.current_asset.asset.type, self.current_asset.asset.directory, self.current_asset.asset.filename, parent=self.current_layer)
 
 		if cell_x < 0:
 			calc_cell_x = cell_x * -1 * 64
@@ -226,7 +230,7 @@ class EditorWindow(MainWindow):
 			pos.setX(pos.x() - calc_cell_x)
 			self.map_widget.move(pos)
 			self.map_widget.shiftCells(0, cell_x * -1, calc_cell_x)
-			real_cell_x -= cell_x * self.current_layer.X_COORDINATE_MULTIPLIER
+			real_cell_x = int(real_cell_x % (64 / self.current_layer.X_COORDINATE_MULTIPLIER))
 			cell_x = 0
 
 		if cell_y < 0:
@@ -238,11 +242,11 @@ class EditorWindow(MainWindow):
 			pos.setY(pos.y() - calc_cell_y)
 			self.map_widget.move(pos)
 			self.map_widget.shiftCells(1, cell_y * -1, calc_cell_y)
-			real_cell_y -= cell_y * self.current_layer.Y_COORDINATE_MULTIPLIER
+			real_cell_y = int(real_cell_y % (64 / self.current_layer.Y_COORDINATE_MULTIPLIER))
 			cell_y = 0
 
-		self.current_layer.setCell(real_cell_x, real_cell_y, tile)
-		tile.show()
+		self.current_layer.setCell(real_cell_x, real_cell_y, base)
+		base.show()
 		calc_cell_x = cell_x * 64 + 64
 		calc_cell_y = cell_y * 64 + 64
 		if calc_cell_x > self.map_widget.width() or calc_cell_y > self.map_widget.height():
@@ -332,14 +336,17 @@ class TbAsset(QWidget):
 		super(TbAsset, self).__init__()
 		self.asset = asset
 		self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
-		lo = QStackedLayout()
+		lo = QGridLayout()
+		delLOSpace(lo)
+		self.setStyleSheet(editor_stylesheet)
 		self.setLayout(lo)
-		if asset.directory == "animations":
-			self.label = Animation(asset, animation_options[asset.filename]["frames"], animation_options[asset.filename]["x"], animation_options[asset.filename]["y"], animation_options[asset.filename]["max_ticks"])
-		else:
-			self.label = QLabel()
-			self.label.setPixmap(asset.pixmap.copy().scaled(64, 64, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-		lo.addWidget(self.label)
+
+		self.label = getBase(asset.type, asset.directory, asset.filename, scaled=(64, 64))
+		lo.addWidget(self.label, 0, 0)
+		self.directory_label = QLabel(asset.directory)
+		self.directory_label.setAlignment(Qt.AlignmentFlag.AlignTop)
+		self.directory_label.setProperty("class", "directory_label_tb")
+		lo.addWidget(self.directory_label, 0, 0)
 
 	def mousePressEvent(self, e: QMouseEvent):
-		MainWindow.inst.current_asset = self.asset
+		MainWindow.inst.current_asset = self

@@ -6,14 +6,67 @@ from PyQt6.QtCore import *
 import json
 from assets import Asset, assets
 from schedulers import startThreads
+import gzip
+from io import BytesIO
 
 
 def delLOSpace(layout):
 	layout.setContentsMargins(0, 0, 0, 0)
 	layout.setSpacing(0)
 
-class MainWindow(QMainWindow):
 
+def decompressBytesToString(inputBytes):
+	"""
+  decompress the given byte array (which must be valid
+  compressed gzip data) and return the decoded text (utf-8).
+	"""
+	bio = BytesIO()
+	stream = BytesIO(inputBytes)
+	decompressor = gzip.GzipFile(fileobj=stream, mode='r')
+	while True:  # until EOF
+		chunk = decompressor.read(8192)
+		if not chunk:
+			decompressor.close()
+			bio.seek(0)
+			return bio.read().decode("utf-8")
+		bio.write(chunk)
+
+
+def compressStringToBytes(inputString):
+	"""
+  read the given string, encode it in utf-8,
+  compress the data and return it as a byte array.
+	"""
+	bio = BytesIO()
+	bio.write(inputString.encode("utf-8"))
+	bio.seek(0)
+	stream = BytesIO()
+	compressor = gzip.GzipFile(fileobj=stream, mode='w')
+	while True:  # until EOF
+		chunk = bio.read(8192)
+		if not chunk:  # EOF?
+			compressor.close()
+			return stream.getvalue()
+		compressor.write(chunk)
+
+def getBase(type_, directory, filename, parent=None, scaled=None) -> Base:
+	if directory == "animations":
+		if not assets[type_][directory].get(filename, False):
+			base = Tile(assets[type_][directory].get(filename, Asset(assets["icons"]["general"]["unknown_texture.png"].asset, type_, directory, filename, path=filename)), parent=parent, scaled=scaled)
+		else:
+			if not animation_options.get(filename, False):
+				print("No animation options for file: " + filename)
+				raise BaseException("No animation options for file: " + filename)
+			base = Animation(assets[type_][directory][filename], animation_options[filename]["frames"], animation_options[filename]["x"], animation_options[filename]["y"], animation_options[filename]["max_ticks"], parent=parent, scaled=scaled)
+	elif directory == "utility":
+		if filename == "fish.png":
+			base = FishTile(assets[type_][directory][filename], parent=parent)
+	else:
+		base = Tile(assets[type_][directory].get(filename, Asset(assets["icons"]["general"]["unknown_texture.png"].asset, type_, directory, filename, path=filename)), parent=parent, scaled=scaled)
+	return base
+
+
+class MainWindow(QMainWindow):
 	inst: MainWindow = None
 
 	def __init__(self):
@@ -59,27 +112,41 @@ class Base(QLabel):
 	def setAsset(self, asset: Asset):
 		self.asset = asset
 
+	def deleteBase(self):
+		self.deleteLater()
+
+
 class Tile(Base):
 
-	def __init__(self, asset: Asset, parent):
-		super(Tile, self).__init__(asset, parent)
-		self.setAsset(asset)
+	def __init__(self, asset: Asset, parent=None, scaled=None):
+		super(Tile, self).__init__(asset, parent=parent)
+		self.setAsset(asset, scaled=scaled)
 
-	def setAsset(self, asset: Asset):
+	def setAsset(self, asset: Asset, scaled=None):
 		super().setAsset(asset)
-		self.setPixmap(asset.pixmap)
+		if scaled is not None:
+			self.setPixmap(asset.pixmap.scaled(scaled[0], scaled[1], Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation))
+		else:
+			self.setPixmap(asset.pixmap)
+
+class FishTile(QWidget):
+	pass
+
 
 class Logic:
 	current_ticks = []
 
 
-animation_options = {"test_tile.png": {"frames": 3, "x": 64, "y": 64, "max_ticks": 10}}
+animation_options = {
+	"test_tile.png": {"frames": 3, "x": 64, "y": 64, "max_ticks": 3}
+}
+
 
 class Animation(Base):
 	current_animations = []
 	signal = pyqtSignal()
 
-	def __init__(self, asset: Asset, frames, size_x, size_y, max_ticks, axis=0, start_immediately=True, reversed_=False, parent=None):
+	def __init__(self, asset: Asset, frames, size_x, size_y, max_ticks, axis=0, start_immediately=True, scaled: tuple | None = None, reversed_=False, parent=None, show_first_frame=True):
 		super(Animation, self).__init__(asset, parent=parent)
 		self.signal.connect(self.progress_animation)
 		self.frames = frames
@@ -87,12 +154,18 @@ class Animation(Base):
 		self.size_y = size_y
 		self.pause = not start_immediately
 		self.MAX_TICKS = max_ticks
+		self.scaled = scaled
 		self.reversed = reversed_
 		self.current_tick = 0
 		self.current_frame = 0 if not reversed_ else frames - 1
 		self.current_axis = axis
 		self.frame_stop = None
 		self.setMinimumSize(size_x, size_y)
+
+		if show_first_frame:
+			self.setDisplayedFrame(self.current_frame)
+			self.current_tick = self.MAX_TICKS
+			self.next_frame()
 
 		Animation.current_animations.append(self)
 
@@ -103,22 +176,31 @@ class Animation(Base):
 		self.reversed = reversed_
 		self.pause = False
 
+	def setScaled(self, x, y):
+		self.scaled = (x, y)
+
 	def animateThrough(self, start, stop, axis=0, reversed_=False):
 		self.start(reversed_=reversed_)
 		self.current_axis = axis
 		self.current_frame = start
 		self.frame_stop = stop
 
+	def deleteBase(self):
+		Animation.current_animations.remove(self)
+		super().deleteBase()
+
 	def setNewSize(self, size_x, size_y):
 		self.size_x = size_x
 		self.size_y = size_y
 		self.setMinimumSize(size_x, size_y)
 
-	def setDisplayedFrame(self, frame, axis=0):
-		self.setPixmap(self.asset.pixmap.copy(QRect(frame * self.size_x + frame, axis * self.size_y + axis, self.size_x, self.size_y)))
+	def copyPixmap(self, frame, axis) -> QPixmap:
+		if self.scaled is None:
+			return self.asset.pixmap.copy(QRect(frame * self.size_x + frame, axis * self.size_y + axis, self.size_x, self.size_y))
+		return self.asset.pixmap.copy(QRect(frame * self.size_x + frame, axis * self.size_y + axis, self.size_x, self.size_y)).scaled(self.scaled[0], self.scaled[1], Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.FastTransformation)
 
-	def __del__(self):
-		Animation.current_animations.remove(self)
+	def setDisplayedFrame(self, frame, axis=0):
+		self.setPixmap(self.copyPixmap(frame, axis))
 
 	def tick(self):
 		self.current_tick -= 1
@@ -126,26 +208,33 @@ class Animation(Base):
 			self.current_tick = self.MAX_TICKS
 			self.signal.emit()
 
-	def progress_animation(self):
-		self.setPixmap(self.asset.pixmap.copy(QRect(self.current_frame * self.size_x + self.current_frame, self.current_axis * self.size_y + self.current_axis, self.size_x, self.size_y)))
+	def next_frame(self):
 		if not self.reversed:
 			self.current_frame += 1
-			if self.frame_stop is not None:
-				if self.current_frame > self.frame_stop:
-					self.pause = True
-					self.frame_stop = None
-					return
 			if self.current_frame >= self.frames:
 				self.current_frame = 0
 		else:
 			self.current_frame -= 1
+			if self.current_frame <= -1:
+				self.current_frame = self.frames - 1
+
+	def progress_animation(self):
+		self.setPixmap(self.copyPixmap(self.current_frame, self.current_axis))
+		if not self.reversed:
 			if self.frame_stop is not None:
-				if self.current_frame < self.frame_stop:
+				if self.current_frame >= self.frame_stop:
 					self.pause = True
 					self.frame_stop = None
 					return
-			if self.current_frame <= -1:
-				self.current_frame = self.frames - 1
+			self.next_frame()
+		else:
+			if self.frame_stop is not None:
+				if self.current_frame <= self.frame_stop:
+					self.pause = True
+					self.frame_stop = None
+					return
+			self.next_frame()
+
 
 class NotEnoughFramesException(Exception):
 
@@ -161,11 +250,10 @@ class Layer(QWidget):
 		self.Y_COORDINATE_MULTIPLIER = y
 		self.cell = {}
 
-	def _placeTileWhenLoading(self, cell, value) -> Tile:
-		tile = Tile(assets["editor"]["tiles"].get(value, Asset(assets["icons"]["unknown_texture.png"].asset, "editor", "tiles", value, path=value)), self)
-		self.setCell(cell[0], cell[1], tile)
-		tile.show()
-		return tile
+	def placeBaseWhenLoading(self, cell, value):
+		base = getBase(value["1"], value["2"], value["0"], parent=self)
+		self.setCell(cell[0], cell[1], base)
+		base.show()
 
 	def updateCells(self):
 		for base in self.cell.values():
@@ -174,6 +262,12 @@ class Layer(QWidget):
 				base.setAsset(Asset(assets["icons"]["unknown_texture.png"].asset, base.asset.type, base.asset.directory, base.asset.filename, path=base.asset.asset))
 			else:
 				base.setAsset(asset)
+
+	def convertCellsToReferences(self) -> dict:
+		new_cells = {}
+		for cell, tile in self.cell.items():
+			new_cells[str(cell)] = {0: tile.asset.filename, 1: tile.asset.type, 2: tile.asset.directory}
+		return new_cells
 
 	def shiftCells(self, type_, cell, amount):
 		new_cells = {}
@@ -188,21 +282,38 @@ class Layer(QWidget):
 				new_y += cell * (64 / self.Y_COORDINATE_MULTIPLIER)
 				pos.setY(pos.y() + amount)
 			values.move(pos)
-			new_cells[(new_x, new_y)] = values
+			new_cells[(int(new_x), int(new_y))] = values
 		self.cell = new_cells
 
 	def removeCell(self, x, y) -> bool:
 		if self.cell.get((x, y), None) is not None:
-			self.cell[(x, y)].deleteLater()
+			widget = self.cell[(x, y)]
 			del self.cell[(x, y)]
+			widget.deleteBase()
 			return True
 		return False
 
 	def setCell(self, x, y, widget: Base):
 		if self.cell.get((x, y), None) is not None:
-			self.cell[(x, y)].deleteLater()
+			self.cell[(x, y)].deleteBase()
 		widget.move(x * self.X_COORDINATE_MULTIPLIER, y * self.Y_COORDINATE_MULTIPLIER)
 		self.cell[(x, y)] = widget
+
+class BarrierLayer(Layer):
+
+	def placeBaseWhenLoading(self, cell, value):
+		png = "barrier1.png" if self.X_COORDINATE_MULTIPLIER < 64 else "barrier2.png"
+		for cells in eval(value):
+			cell_ = eval(cells)
+			base = Tile(assets["icons"]["barrier"][png], self)
+			self.setCell(cell_[0], cell_[1], base)
+			base.show()
+
+	def convertCellsToReferences(self) -> str:
+		new_cells = []
+		for cell in self.cell.keys():
+			new_cells.append(str(cell))
+		return str(new_cells)
 
 class Map(QFrame):
 
@@ -213,45 +324,34 @@ class Map(QFrame):
 		delLOSpace(self.lo)
 		self.setLayout(self.lo)
 
-	def setLayer(self, name, x, y):
-		layer = Layer(x, y)
+	def setLayer(self, name, layer):
 		self.lo.addWidget(layer, 0, 0)
 		self.layers[name] = layer
 
-	###############################
-	#  Still need to fix:
-
 	def loadMapFromFile(self, path):
-		for layer, cell_dict in self.cell.items():
-			for cell in cell_dict.copy().keys():
+		for layer in self.layers.values():
+			for cell in layer.cell.copy().keys():
 				self.removeCell(layer, cell[0], cell[1], resize=False)
 		self.resize(64, 64)
 		with open(path, "r") as file:
-			cells_from_file = json.loads((file.read()))
+			read = file.read()
+		cells_from_file = json.loads(decompressBytesToString(eval(read)))
 		for layer, cell_dict in cells_from_file.items():
-			new_cell_dict = {}
-			for cell, value in cell_dict.items():
-				new_cell = eval(cell)
-				new_cell_dict[new_cell] = self._placeTileWhenLoading(layer, new_cell, value)
-			self.cell[layer] = new_cell_dict
-		self.adjustSize()
+			real_layer = self.layers[layer]
+			if isinstance(cell_dict, dict):
+				for cell, value in cell_dict.items():
+					new_cell = eval(cell)
+					real_layer.placeBaseWhenLoading(new_cell, value)
+			else:
+				real_layer.placeBaseWhenLoading(0, cell_dict)
 
-	def _placeTileWhenLoading(self, layer, cell, value) -> Tile:
-		tile = Tile(assets["editor"].get(value, Asset(assets["icons"]["unknown_texture.png"].asset, "editor", value, path=value)), self.layers[layer])
-		self.setCell(layer, cell[0], cell[1], tile)
-		tile.show()
-		return tile
+		self.adjustSize()
 
 	def convertCellsToReferences(self):
 		return_cells = {}
-		for layer, cell_dict in self.cell.items():
-			new_cells = {}
-			for cell, tile in cell_dict.items():
-				new_cells[str(cell)] = tile.asset.asset.split("\\")[-1]
-			return_cells[layer] = new_cells
+		for layer_name, layer in self.layers.items():
+			return_cells[layer_name] = layer.convertCellsToReferences()
 		return return_cells
-
-	##############################
 
 	def updateCells(self):
 		for layer in self.layers.values():

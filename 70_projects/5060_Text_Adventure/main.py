@@ -2,7 +2,7 @@ from editor import EditorWindow
 from game import GameWindow
 from PyQt6.QtWidgets import QApplication
 
-editor_mode = True
+editor_mode = False
 
 class Game(QApplication):
 
