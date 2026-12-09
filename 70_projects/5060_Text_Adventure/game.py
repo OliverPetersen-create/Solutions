@@ -44,16 +44,17 @@ class GameWindow(MainWindow):
 class Player:
 
 	def __init__(self, parent):
-		Logic.current_ticks.append(self)
 		self.MOVEMENT_SPEED = 2
 
 		self.walk_tick = 0
 		self.pause = False
-		self.stance = Animation(assets["icons"]["player"]["player.png"], parent, 8, 64, 64, 2, start_immediately=False, show_first_frame=True)
+		self.stance = Animation(assets["icons"]["player"]["player.png"], 8, 64, 64, 2, start_immediately=False, show_first_frame=True, parent=parent)
 		self.stance.show()
 		self.current_stance = 0
 		MainWindow.inst.map_widget.layers["tile"].setCell(6, 2, self.stance)
 		self.keys_pressed = {}
+
+		Logic.current_ticks.append(self)
 
 	def addKey(self, key):
 		self.keys_pressed[key] = True

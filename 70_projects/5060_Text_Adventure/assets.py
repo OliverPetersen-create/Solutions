@@ -2,9 +2,13 @@ from PyQt6.QtGui import *
 import os
 
 assets = {}
+animation_options = {
+	# "test_tile.png": {"frames": 3, "x": 64, "y": 64, "max_ticks": 3}
+}
 
 def loadAssets(path):
 	assets.clear()
+
 	for (dirpath, dirnames, filenames) in os.walk(path):
 		if len(filenames) > 0:
 			asset = {}

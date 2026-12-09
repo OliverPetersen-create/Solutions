@@ -4,7 +4,8 @@ from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
 from PyQt6.QtCore import *
 import json
-from assets import Asset, assets
+import editor
+from assets import Asset, assets, animation_options
 from schedulers import startThreads
 import gzip
 from io import BytesIO
@@ -49,7 +50,7 @@ def compressStringToBytes(inputString):
 			return stream.getvalue()
 		compressor.write(chunk)
 
-def getBase(type_, directory, filename, parent=None, scaled=None) -> Base:
+def getBase(type_, directory, filename, parent=None, scaled=None, i="", pr=0) -> Base:
 	if directory == "animations":
 		if not assets[type_][directory].get(filename, False):
 			base = Tile(assets[type_][directory].get(filename, Asset(assets["icons"]["general"]["unknown_texture.png"].asset, type_, directory, filename, path=filename)), parent=parent, scaled=scaled)
@@ -60,10 +61,17 @@ def getBase(type_, directory, filename, parent=None, scaled=None) -> Base:
 			base = Animation(assets[type_][directory][filename], animation_options[filename]["frames"], animation_options[filename]["x"], animation_options[filename]["y"], animation_options[filename]["max_ticks"], parent=parent, scaled=scaled)
 	elif directory == "utility":
 		if filename == "fish.png":
-			base = FishTile(assets[type_][directory][filename], parent=parent)
+			base = FishTile(assets[type_][directory][filename], parent=parent, info=i)
+		if "enter_" in filename:
+			base = ExitTile(assets[type_][directory][filename], parent=parent, info=i)
+		if filename == "prompt.png":
+			base = PromptTile(assets[type_][directory][filename], parent=parent, info=i, prompt_range=pr)
 	else:
 		base = Tile(assets[type_][directory].get(filename, Asset(assets["icons"]["general"]["unknown_texture.png"].asset, type_, directory, filename, path=filename)), parent=parent, scaled=scaled)
 	return base
+
+def isEditorMode() -> bool:
+	return isinstance(MainWindow.inst, editor.EditorWindow)
 
 
 class MainWindow(QMainWindow):
@@ -78,7 +86,10 @@ class MainWindow(QMainWindow):
 		self.setMinimumSize(600, 350)
 		self.fullscreen = True
 
+		self.setMouseTracking(True)
+
 		self.central_widget = QWidget()
+		self.central_widget.setMouseTracking(True)
 		self.setCentralWidget(self.central_widget)
 
 		self.lo = QGridLayout()
@@ -129,17 +140,27 @@ class Tile(Base):
 		else:
 			self.setPixmap(asset.pixmap)
 
-class FishTile(QWidget):
+class InfoTile(Tile):
+
+	def __init__(self, asset: Asset, parent=None, info=""):
+		super(InfoTile, self).__init__(asset, parent=parent)
+		self.info = info
+
+
+class FishTile(InfoTile):
 	pass
 
+class ExitTile(InfoTile):
+	pass
+
+class PromptTile(InfoTile):
+
+	def __init__(self, asset: Asset, parent=None, info="", prompt_range=5):
+		super(PromptTile, self).__init__(asset, parent=parent, info=info)
+		self.prompt_range = prompt_range
 
 class Logic:
 	current_ticks = []
-
-
-animation_options = {
-	"test_tile.png": {"frames": 3, "x": 64, "y": 64, "max_ticks": 3}
-}
 
 
 class Animation(Base):
@@ -246,6 +267,7 @@ class Layer(QWidget):
 
 	def __init__(self, x, y):
 		super(Layer, self).__init__()
+		self.setMouseTracking(True)
 		self.X_COORDINATE_MULTIPLIER = x
 		self.Y_COORDINATE_MULTIPLIER = y
 		self.cell = {}
@@ -254,14 +276,6 @@ class Layer(QWidget):
 		base = getBase(value["1"], value["2"], value["0"], parent=self)
 		self.setCell(cell[0], cell[1], base)
 		base.show()
-
-	def updateCells(self):
-		for base in self.cell.values():
-			asset = assets[base.asset.directory].get(base.asset.filename, None)
-			if asset is None:
-				base.setAsset(Asset(assets["icons"]["unknown_texture.png"].asset, base.asset.type, base.asset.directory, base.asset.filename, path=base.asset.asset))
-			else:
-				base.setAsset(asset)
 
 	def convertCellsToReferences(self) -> dict:
 		new_cells = {}
@@ -307,7 +321,8 @@ class BarrierLayer(Layer):
 			cell_ = eval(cells)
 			base = Tile(assets["icons"]["barrier"][png], self)
 			self.setCell(cell_[0], cell_[1], base)
-			base.show()
+			if isEditorMode():
+				base.show()
 
 	def convertCellsToReferences(self) -> str:
 		new_cells = []
@@ -315,12 +330,31 @@ class BarrierLayer(Layer):
 			new_cells.append(str(cell))
 		return str(new_cells)
 
+class UtilityLayer(Layer):
+
+	def placeBaseWhenLoading(self, cell, value):
+		val1, val2, val3, *values = value.items()
+		base = getBase(val2[1], val3[1], val1[1], parent=self, **dict(values))
+		self.setCell(cell[0], cell[1], base)
+		if isEditorMode():
+			base.show()
+
+	def convertCellsToReferences(self) -> dict:
+		new_cells = {}
+		for cell, tile in self.cell.items():
+			if isinstance(tile, PromptTile):
+				new_cells[str(cell)] = {0: tile.asset.filename, 1: tile.asset.type, 2: tile.asset.directory, "i": tile.info, "pr": tile.prompt_range}
+			else:
+				new_cells[str(cell)] = {0: tile.asset.filename, 1: tile.asset.type, 2: tile.asset.directory, "i": tile.info}
+		return new_cells
+
 class Map(QFrame):
 
 	def __init__(self, parent: QWidget):
 		super(Map, self).__init__(parent=parent)
 		self.layers = {}
 		self.lo = QGridLayout()
+		self.setMouseTracking(True)
 		delLOSpace(self.lo)
 		self.setLayout(self.lo)
 
@@ -352,10 +386,6 @@ class Map(QFrame):
 		for layer_name, layer in self.layers.items():
 			return_cells[layer_name] = layer.convertCellsToReferences()
 		return return_cells
-
-	def updateCells(self):
-		for layer in self.layers.values():
-			layer.updateCells()
 
 	def shiftCells(self, type_, cell, amount):
 		for layer in self.layers.values():

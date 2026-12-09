@@ -1,7 +1,7 @@
 from PyQt6.QtCore import *
 from PyQt6.QtWidgets import *
 from PyQt6.QtGui import *
-from map import Map, Tile, MainWindow, delLOSpace, getBase, Animation, Layer, BarrierLayer, compressStringToBytes
+from map import Map, MainWindow, delLOSpace, getBase, InfoTile, PromptTile, Layer, BarrierLayer, UtilityLayer, compressStringToBytes
 from pathlib import Path
 from assets import assets, loadAssets, Asset
 import json
@@ -34,6 +34,8 @@ class EditorWindow(MainWindow):
 		horizontal_spacer = QSpacerItem(40, 20, QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 		vertical_spacer = QSpacerItem(40, 20, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding)
 
+		self.mousePos = None
+		self.copiedInfo = None
 		self.drag_x = None
 		self.drag_y = None
 		self.drag = False
@@ -86,11 +88,14 @@ class EditorWindow(MainWindow):
 		self.save_textfield = TextEdit()
 		self.save_textfield.setProperty("class", "editor_big_text")
 		self.save_textfield.setMaximumHeight(80)
+		self.prompt_range_textfield = TextEdit()
+		self.prompt_range_textfield.setProperty("class", "editor_big_text")
+		self.prompt_range_textfield.setMaximumHeight(80)
 		save_button_widget = QWidget()
 		save_button_lo = QHBoxLayout()
 		save_button_widget.setLayout(save_button_lo)
 		cancel_btn = QPushButton("Annuller")
-		cancel_btn.pressed.connect(self.cancel_save_map)
+		cancel_btn.pressed.connect(self.cancelSaveMap)
 		cancel_btn.setProperty("class", "editor_big_text")
 		self.save_btn = Btn("Save")
 		self.save_btn.setProperty("class", "editor_big_text")
@@ -98,6 +103,7 @@ class EditorWindow(MainWindow):
 		save_button_lo.addWidget(self.save_btn)
 		save_lo.addWidget(self.save_label)
 		save_lo.addWidget(self.save_textfield)
+		save_lo.addWidget(self.prompt_range_textfield)
 		save_lo.addWidget(save_button_widget)
 		save_lo.addStretch()
 
@@ -115,16 +121,18 @@ class EditorWindow(MainWindow):
 		self.map_widget.lower()
 
 		self.map_widget.setLayer("background", Layer(64, 64))
+		self.map_widget.setLayer("background2", Layer(64, 64))
 		self.map_widget.setLayer("detail", Layer(8, 8))
-		self.map_widget.setLayer("foreground", Layer(64, 64))
-		self.map_widget.setLayer("utility", Layer(64, 64))
+		self.map_widget.setLayer("utility", UtilityLayer(64, 64))
+		self.map_widget.setLayer("precise_utility", UtilityLayer(8, 8))
 		self.map_widget.setLayer("interactable", Layer(64, 64))
 		self.map_widget.setLayer("barrier", BarrierLayer(64, 64))
 		self.map_widget.setLayer("precise_barrier", BarrierLayer(8, 8))
 		self.layer_combo.addItem("background")
+		self.layer_combo.addItem("background2")
 		self.layer_combo.addItem("detail")
-		self.layer_combo.addItem("foreground")
 		self.layer_combo.addItem("utility")
+		self.layer_combo.addItem("precise_utility")
 		self.layer_combo.addItem("interactable")
 		self.layer_combo.addItem("barrier")
 		self.layer_combo.addItem("precise_barrier")
@@ -139,7 +147,7 @@ class EditorWindow(MainWindow):
 		row = 1
 		column = 0
 		for child in reversed(range(self.tb.layout().count())):
-			self.tb.layout().itemAt(child).widget().deleteLater()
+			self.tb.layout().itemAt(child).widget().deleteBase()
 		self.tb.layout().addWidget(TbAsset(assets["icons"]["barrier"]["barrier1.png"]), 0, 0)
 		self.tb.layout().addWidget(TbAsset(assets["icons"]["barrier"]["barrier2.png"]), 0, 1)
 		for dirs in assets["editor"].values():
@@ -150,7 +158,6 @@ class EditorWindow(MainWindow):
 				if column > 1:
 					row += 1
 					column = 0
-		self.map_widget.updateCells()
 
 	def layerHide(self):
 		if self.current_layer.isHidden():
@@ -162,20 +169,20 @@ class EditorWindow(MainWindow):
 		self.current_layer = self.map_widget.layers[self.layer_combo.currentText()]
 		self.layer_cb.setChecked(self.current_layer.isHidden())
 
-	def cancel_save_map(self):
+	def cancelSaveMap(self):
 		self.save_widget.hide()
 		self.save_textfield.setPlainText("")
 
-	def load_map(self):
+	def loadMap(self):
 		name = self.save_textfield.toPlainText()
-		self.cancel_save_map()
+		self.cancelSaveMap()
 		path = Path(f"maps/{name}.txt")
 		if path.is_file():
 			self.map_widget.loadMapFromFile(path)
 
-	def save_map(self):
+	def saveMap(self):
 		name = self.save_textfield.toPlainText()
-		self.cancel_save_map()
+		self.cancelSaveMap()
 		i = 0
 		path = Path(f"maps/{name}.txt")
 		while path.is_file():
@@ -263,6 +270,7 @@ class EditorWindow(MainWindow):
 			self.drag_y = None
 
 	def mouseMoveEvent(self, e: QMouseEvent):
+		self.mousePos = e.pos()
 		if self.drag and self.button == Qt.MouseButton.MiddleButton:
 			diff_x = self.drag_x - e.pos().x()
 			diff_y = self.drag_y - e.pos().y()
@@ -276,26 +284,71 @@ class EditorWindow(MainWindow):
 		elif self.button == Qt.MouseButton.RightButton:
 			self.AttemptDelete(e.pos().x(), e.pos().y())
 
+	def setInfoTile(self, cell):
+		info = self.save_textfield.toPlainText()
+		self.cancelSaveMap()
+		cell.info = info
+		if isinstance(cell, PromptTile):
+			cell.prompt_range = int(self.prompt_range_textfield.toPlainText().strip())
+
+	def getCell(self):
+		cell_x = math.floor((self.mousePos.x() - self.map_widget.pos().x()) / self.current_layer.X_COORDINATE_MULTIPLIER)
+		cell_y = math.floor((self.mousePos.y() - self.map_widget.pos().y()) / self.current_layer.X_COORDINATE_MULTIPLIER)
+		cell = self.current_layer.cell.get((cell_x, cell_y), False)
+		return cell
+
+	def copyInfo(self):
+		cell = self.getCell()
+		if cell and isinstance(cell, InfoTile):
+			self.copiedInfo = cell.info
+
+	def pasteInfo(self):
+		cell = self.getCell()
+		if cell and isinstance(cell, InfoTile):
+			cell.info = self.copiedInfo
+
 	def keyPressEvent(self, e: QKeyEvent):
 		super().keyPressEvent(e)
 		k = e.key()
 		m = e.modifiers()
-		if m == Qt.KeyboardModifier.ControlModifier and (k == Qt.Key.Key_S or k == Qt.Key.Key_F or k == Qt.Key.Key_U):
+		if m == Qt.KeyboardModifier.ControlModifier and (k == Qt.Key.Key_S or k == Qt.Key.Key_F or k == Qt.Key.Key_U or k == Qt.Key.Key_B or k == Qt.Key.Key_C or k == Qt.Key.Key_V):
 			if k == Qt.Key.Key_U:
 				self.updateAssets()
 				return
+			if k == Qt.Key.Key_C:
+				self.copyInfo()
+				return
+			if k == Qt.Key.Key_V:
+				self.pasteInfo()
+				return
 			if self.save_widget.isHidden():
-				if k == Qt.Key.Key_S:
+				if not self.prompt_range_textfield.isHidden():
+					self.prompt_range_textfield.hide()
+				if k == Qt.Key.Key_B:
+					cell = self.getCell()
+					if cell and isinstance(cell, InfoTile):
+						if isinstance(cell, PromptTile):
+							self.prompt_range_textfield.setPlainText(str(cell.prompt_range))
+							self.prompt_range_textfield.show()
+						self.save_label.setText("Sæt InfoTile information til")
+						self.save_textfield.setFunction(lambda: self.setInfoTile(cell))
+						self.save_textfield.setPlainText(cell.info)
+						self.save_btn.setText("Save")
+						self.save_btn.setFunction(lambda: self.setInfoTile(cell))
+						self.save_textfield.setFocus(Qt.FocusReason.NoFocusReason)
+					else:
+						return
+				elif k == Qt.Key.Key_S:
 					self.save_label.setText("Save map som")
-					self.save_textfield.setFunction(self.save_map)
+					self.save_textfield.setFunction(self.saveMap)
 					self.save_btn.setText("Save")
-					self.save_btn.setFunction(self.save_map)
+					self.save_btn.setFunction(self.saveMap)
 					self.save_textfield.setFocus(Qt.FocusReason.NoFocusReason)
 				else:
 					self.save_label.setText("Load map fra fil")
-					self.save_textfield.setFunction(self.load_map)
+					self.save_textfield.setFunction(self.loadMap)
 					self.save_btn.setText("Load")
-					self.save_btn.setFunction(self.load_map)
+					self.save_btn.setFunction(self.loadMap)
 					self.save_textfield.setFocus(Qt.FocusReason.NoFocusReason)
 				self.save_widget.show()
 
@@ -350,3 +403,7 @@ class TbAsset(QWidget):
 
 	def mousePressEvent(self, e: QMouseEvent):
 		MainWindow.inst.current_asset = self
+
+	def deleteBase(self):
+		self.label.deleteBase()
+		self.deleteLater()
