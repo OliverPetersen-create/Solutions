@@ -3,7 +3,8 @@ import os
 
 assets = {}
 animation_options = {
-	# "test_tile.png": {"frames": 3, "x": 64, "y": 64, "max_ticks": 3}
+	"chest.png": {"frames": 5, "x": 210, "y": 159, "max_ticks": 5},
+	"campfire.png": {"frames": 18, "x": 91, "y": 169, "max_ticks": 2}
 }
 
 def loadAssets(path):
